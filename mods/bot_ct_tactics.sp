@@ -2028,24 +2028,36 @@ bool RetakeRelayEnabled()
         && NativeAvailable("NavMesh_BuildPath") && NativeAvailable("NavMeshArea_GetCostSoFar");
 }
 
-bool RetakeHasHumanCT()
+bool RetakeHasHumanDefuser(int bomb)
 {
+    if (HasEntProp(bomb, Prop_Send, "m_hBombDefuser"))
+    {
+        int defuser = GetEntPropEnt(bomb, Prop_Send, "m_hBombDefuser");
+        if (defuser >= 1 && defuser <= MaxClients && IsClientInGame(defuser))
+            return !IsFakeClient(defuser) && IsPlayerAlive(defuser) && GetClientTeam(defuser) == CS_TEAM_CT;
+    }
+    // The player flag also covers the tick in which the engine starts using
+    // the bomb, before its defuser handle has been published.
     for (int i = 1; i <= MaxClients; i++)
-        if (IsClientInGame(i) && !IsFakeClient(i) && IsPlayerAlive(i) && GetClientTeam(i) == CS_TEAM_CT) return true;
+        if (IsClientInGame(i) && !IsFakeClient(i) && IsPlayerAlive(i) && GetClientTeam(i) == CS_TEAM_CT
+            && HasEntProp(i, Prop_Send, "m_bIsDefusing") && GetEntProp(i, Prop_Send, "m_bIsDefusing")) return true;
     return false;
 }
 
 void ReviewDefuser()
 {
     float now = GetGameTime();
-    if (RetakeHasHumanCT())
+    int bomb = EntRefToEntIndex(g_retakeBombRef);
+    if (bomb == INVALID_ENT_REFERENCE) return;
+    if (RetakeHasHumanDefuser(bomb))
     {
         g_defuserUserId = 0;
+        g_defuserUsingBomb = false;
+        g_defuserRetiredUserId = 0;
+        g_nextDefuserReviewAt = 0.0;
         return;
     }
     if (now < g_nextDefuserReviewAt) return;
-    int bomb = EntRefToEntIndex(g_retakeBombRef);
-    if (bomb == INVALID_ENT_REFERENCE) return;
     int candidate = GetClientOfUserId(g_defuserUserId);
     if (IsCTBot(candidate))
     {
@@ -2514,11 +2526,11 @@ public int RetakeTravelCost(int area, int from, int ladder, any maxCost)
 
 void SelectDefuser()
 {
-    // Leave native arbitration untouched if a human CT is present.
-    if (RetakeHasHumanCT()) return;
     int bomb = EntRefToEntIndex(g_retakeBombRef);
+    // Preserve actual human defuses, not a reservation for every living CT.
+    if (bomb == INVALID_ENT_REFERENCE || RetakeHasHumanDefuser(bomb)) return;
     int goal = NavMesh_GetNearestArea(g_bombPosition, false, 180.0, false, true, TEAM_ANY);
-    if (bomb == INVALID_ENT_REFERENCE || goal < 0) return;
+    if (goal < 0) return;
     float now = GetGameTime(), left = GetEntPropFloat(bomb, Prop_Send, "m_flC4Blow") - now;
     float best = left;
     int chosen;
@@ -3381,7 +3393,14 @@ void ReleaseStalledOrders()
         if (distance <= holdRadius)
         {
             if (!g_orderArrived[client])
-                ExperienceSignal("order_arrived", holdRadius < 32.0 ? "within_24" : (precise ? "within_32" : "within_128"), g_geometryReady ? NearestSite(g_orderGoal[client]) : -1, client);
+            {
+                char detail[24];
+                if (g_phase == Phase_GuardLooseBomb) strcopy(detail, sizeof(detail), "guard-c4");
+                else if (g_phase == Phase_RetakeStage) strcopy(detail, sizeof(detail), "retake-stage");
+                else if (g_phase == Phase_RetakeCommit) strcopy(detail, sizeof(detail), "retake-commit");
+                else strcopy(detail, sizeof(detail), holdRadius < 32.0 ? "within_24" : (precise ? "within_32" : "within_128"));
+                ExperienceSignal("order_arrived", detail, g_geometryReady ? NearestSite(g_orderGoal[client]) : -1, client);
+            }
             g_orderArrived[client] = true;
             g_orderLastProgressDistance[client] = distance;
             g_orderLastProgressAt[client] = now;

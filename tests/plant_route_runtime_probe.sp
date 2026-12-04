@@ -11,6 +11,7 @@ native int BotTTactics_GetAttackSite();
 native bool BotCTTactics_GetOrder(int client, float goal[3], int &route);
 native void BotCTTactics_ReportRouteDrive(int client, bool driving, bool defuseApproach = false);
 native int BotTTactics_GetUtilityLane(int client);
+native bool BotStuff_HasVisibleEnemy(int client);
 #include "../mods/include/bot_tactical_map_profiles.inc"
 
 public Plugin myinfo = {name = "Plant and retake route probe (isolated only)", version = "1.0"};
@@ -22,6 +23,9 @@ bool g_pressureSingle, g_pressureConnector, g_pressureStuck;
 int g_pressureStuckUser;
 float g_pressureStuckStart, g_pressureStuckOrigin[3];
 bool g_pressureWaypointSeen;
+bool g_guardRestoreProbe;
+int g_guardRestoreUser, g_guardRestoreRoute;
+float g_guardRestoreGoal[3], g_guardRestoreAt;
 int g_pressureStarts, g_pressureStops, g_pressureFinalDefuser, g_pressureCT, g_pressureT;
 int g_pressureCTKills, g_pressureTKills, g_pressureTAtFirstUse;
 int g_pressureDefenders;
@@ -80,6 +84,7 @@ public void OnPluginStart()
         if (!StrEqual(ip, "127.0.0.1")) SetFailState("CT refinement fixture is loopback-only");
         GetCommandLineParam("-ctrefineend", last, sizeof(last), "de_anubis");
         g_enabled.BoolValue = g_liveAll.BoolValue = true;
+        g_guardRestoreProbe = FindCommandLineParam("-botguardrestore");
         g_endMap.SetString(last);
         g_clearDelay.FloatValue = 7.0;
         g_utilityProbe.BoolValue = true;
@@ -554,6 +559,11 @@ public void ObjectiveEvent(Event event, const char[] name, bool dontBroadcast)
             GetClientAbsOrigin(client, pos);
             g_actualSite = GetVectorDistance(pos, g_siteA) <= GetVectorDistance(pos, g_siteB) ? 0 : 1;
         }
+        if (g_guardRestoreProbe)
+        {
+            CreateTimer(0.75, InjectGuardContact, _, TIMER_FLAG_NO_MAPCHANGE);
+            return;
+        }
         // CT starts at spawn and runs the engine's actual return route. Keep
         // the non-shooting opponents for an optional window of real staging.
         for (int i = 1; i <= MaxClients; i++)
@@ -645,6 +655,49 @@ public void ObjectiveEvent(Event event, const char[] name, bool dontBroadcast)
                 g_firstDefuser, client > 0 ? GetClientUserId(client) : 0);
         NextRouteCase();
     }
+}
+
+public Action InjectGuardContact(Handle timer)
+{
+    if (!Safe() || !g_live || !g_planted) return Plugin_Stop;
+    int bot;
+    for (int i = 1; i <= MaxClients; i++)
+        if (IsClientInGame(i) && IsFakeClient(i) && IsPlayerAlive(i) && GetClientTeam(i) == CS_TEAM_T
+            && !BotStuff_HasVisibleEnemy(i)
+            && BotTTactics_GetOrder(i, g_guardRestoreGoal, g_guardRestoreRoute)) { bot = i; break; }
+    if (!bot) { PrintToServer("GUARD_RESTORE_RESULT invalid=no_initial_order"); return Plugin_Stop; }
+    g_guardRestoreUser = GetClientUserId(bot);
+    g_guardRestoreAt = GetGameTime();
+    // Planting is real; the controlled fire event drives the normal release
+    // handler without a moving CT keeping the guard in combat indefinitely.
+    Event fired = CreateEvent("weapon_fire");
+    if (fired == null) { PrintToServer("GUARD_RESTORE_RESULT invalid=no_test_event"); return Plugin_Stop; }
+    fired.SetInt("userid", g_guardRestoreUser);
+    fired.SetString("weapon", "ak47");
+    fired.Fire();
+    float goal[3]; int route;
+    if (BotTTactics_GetOrder(bot, goal, route)) { PrintToServer("GUARD_RESTORE_RESULT invalid=no_release"); return Plugin_Stop; }
+    PrintToServer("GUARD_RESTORE_RELEASE observed=1");
+    CreateTimer(0.2, ObserveGuardRestore, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+    return Plugin_Stop;
+}
+
+public Action ObserveGuardRestore(Handle timer)
+{
+    if (!Safe() || !g_live || !g_planted) return Plugin_Stop;
+    int bot = GetClientOfUserId(g_guardRestoreUser), route;
+    float goal[3], elapsed = GetGameTime() - g_guardRestoreAt;
+    if (!bot || !IsPlayerAlive(bot)) { PrintToServer("GUARD_RESTORE_RESULT invalid=guard_gone"); return Plugin_Stop; }
+    if (BotStuff_HasVisibleEnemy(bot)) { PrintToServer("GUARD_RESTORE_RESULT invalid=guard_still_sees_ct"); return Plugin_Stop; }
+    if (BotTTactics_GetOrder(bot, goal, route))
+    {
+        PrintToServer("GUARD_RESTORE_RESULT restored=%d same_goal=%d same_route=%d quiet_s=%.2f",
+            elapsed >= 2.5, GetVectorDistance(goal, g_guardRestoreGoal) < 1.0, route == g_guardRestoreRoute, elapsed);
+        return Plugin_Stop;
+    }
+    if (elapsed < 4.5) return Plugin_Continue;
+    PrintToServer("GUARD_RESTORE_RESULT restored=0 quiet_s=%.2f", elapsed);
+    return Plugin_Stop;
 }
 
 public Action ObservePressureApproach(Handle timer)

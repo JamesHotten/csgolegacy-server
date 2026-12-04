@@ -2007,6 +2007,13 @@ if (-not $text.Contains('BEGIN BOT_GUN_READY_THREAT_POLICY')) {
     $text = Replace-Once $text $threatSafeKnifeGate ($threatSafeKnifeGate.Replace('if (!bCTGuardWithGun', 'if (bGunSwitchActionFree && !bCTGuardWithGun')) 'protect active utility and objective actions from the knife shortcut'
 }
 
+if (-not $text.Contains('MirageUtility_UnusedWindowLineup(iClient, sNade.szReplay, sNade.fTimestamp)')) {
+    $text = Replace-Once $text 'if ((GetGameTime() - sNade.fTimestamp) < 25.0)' `
+        ('if ((GetGameTime() - sNade.fTimestamp) < 25.0' + $newline +
+        '            && !MirageUtility_UnusedWindowLineup(iClient, sNade.szReplay, sNade.fTimestamp))') `
+        'allow a never-used Mirage window smoke during the first opening'
+}
+
 . (Join-Path $PSScriptRoot "patch_ct_breakable_bridge.ps1")
 $text = Add-CTBreakableBridge -Source $text
 . (Join-Path $PSScriptRoot "patch_ct_retake_travel_bridge.ps1")

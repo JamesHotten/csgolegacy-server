@@ -27,6 +27,7 @@ native bool NavMesh_BuildPath(int startArea, int goalArea, const float goalPos[3
     any data, int &closest, float maxLength, float maxStep);
 native void BotExperience_RecordOpeningPlan(int team, int buy, int plan, int site, int botCount);
 native void BotExperience_RecordSignal(int team, const char[] kind, const char[] detail, int site, int actor);
+native bool BotStuff_HasVisibleEnemy(int client);
 
 #include <bot_tactical_angles>
 #include "include/bot_tactical_map_profiles.inc"
@@ -138,6 +139,8 @@ float g_siteEnemySeenAt[2];
 bool g_hasOrder[MAXPLAYERS + 1];
 bool g_hasLook[MAXPLAYERS + 1];
 bool g_combatReleased[MAXPLAYERS + 1];
+bool g_resumePostPlant[MAXPLAYERS + 1];
+bool g_resumePostPlantLook[MAXPLAYERS + 1];
 float g_orderGoal[MAXPLAYERS + 1][3];
 float g_orderLook[MAXPLAYERS + 1][3];
 int g_orderRoute[MAXPLAYERS + 1];
@@ -184,6 +187,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errorMa
     MarkNativeAsOptional("NavMesh_BuildPath");
     MarkNativeAsOptional("BotExperience_RecordOpeningPlan");
     MarkNativeAsOptional("BotExperience_RecordSignal");
+    MarkNativeAsOptional("BotStuff_HasVisibleEnemy");
     return APLRes_Success;
 }
 
@@ -256,6 +260,7 @@ public void OnMapStart()
 public void OnClientPutInServer(int client)
 {
     g_combatReleased[client] = false;
+    g_resumePostPlant[client] = g_resumePostPlantLook[client] = false;
     g_orderArrived[client] = false;
     g_orderStallReported[client] = false;
     g_routeRetryUsed[client] = false;
@@ -670,6 +675,8 @@ public Action Timer_Update(Handle timer)
         ResetDirector();
     else if (g_phase == TPhase_PostPlant && elapsed >= g_cvPostPlantHold.FloatValue)
         ResetDirector();
+    else if (g_phase == TPhase_PostPlant)
+        ResumeQuietPostPlantGuards();
     return Plugin_Continue;
 }
 
@@ -1951,11 +1958,38 @@ int FindLooseC4()
 void ReleaseOrder(int client, const char[] reason)
 {
     if (client < 1 || client > MaxClients || !g_hasOrder[client] || !IsClientInGame(client) || !IsFakeClient(client)) return;
+    if (g_phase == TPhase_PostPlant && (StrEqual(reason, "weapon contact") || StrEqual(reason, "hurt") || StrEqual(reason, "combat")))
+    {
+        g_resumePostPlant[client] = true;
+        g_resumePostPlantLook[client] = g_hasLook[client];
+    }
     ExperienceSignal("order_release", reason, g_attackA ? 0 : 1, client);
     g_hasOrder[client] = false;
     g_hasLook[client] = false;
     g_combatReleased[client] = true;
     DebugLog("Released %N to native combat AI: %s", client, reason);
+}
+
+void ResumeQuietPostPlantGuards()
+{
+    if (!g_bombPlanted || !NativeAvailable("BotStuff_HasVisibleEnemy")) return;
+    float now = GetGameTime();
+    for (int client = 1; client <= MaxClients; client++)
+    {
+        if (!g_resumePostPlant[client] || !IsTBot(client) || g_hasOrder[client]) continue;
+        if (BotStuff_HasVisibleEnemy(client))
+        {
+            g_lastCombatAt[client] = now;
+            continue;
+        }
+        if (now - g_lastCombatAt[client] < 2.5) continue;
+        g_resumePostPlant[client] = false;
+        g_combatReleased[client] = false;
+        g_hasOrder[client] = true;
+        g_hasLook[client] = g_resumePostPlantLook[client];
+        StartOrderProgress(client);
+        ExperienceSignal("postplant_resume", "quiet_after_contact", g_attackA ? 0 : 1, client);
+    }
 }
 
 int NearestSiteForExperience(int client)
@@ -1978,6 +2012,7 @@ void ClearOrders()
     {
         g_hasOrder[client] = false;
         g_hasLook[client] = false;
+        g_resumePostPlant[client] = g_resumePostPlantLook[client] = false;
         g_orderArrived[client] = false;
         g_orderStallReported[client] = false;
         g_routeRetryUsed[client] = false;
