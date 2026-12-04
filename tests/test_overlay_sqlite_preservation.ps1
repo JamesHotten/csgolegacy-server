@@ -1,0 +1,52 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $root 'mods/expand_mod_overlay.ps1')
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$scratch = Join-Path ([IO.Path]::GetTempPath()) ('csgo-overlay-test-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $scratch | Out-Null
+$zip = Join-Path $scratch 'fixture.zip'
+$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($name in @('addons/sourcemod/data/sqlite/gloves.sq3', 'addons/sourcemod/data/sqlite/agents.sq3',
+        'Addons/SourceMod/Data/SQLite/lan_identity.sq3', 'addons/sourcemod/data/sqlite/clientprefs-sqlite.sq3',
+        'addons/sourcemod/data/sqlite/gloves.sq3-wal', 'addons/sourcemod/plugins/mod.smx',
+        'addons/sourcemod/configs/databases.cfg')) {
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
+        try { $writer.Write('release') } finally { $writer.Dispose() }
+    }
+} finally { $archive.Dispose() }
+
+function Assert-Text($path, $expected) {
+    if (!(Test-Path -LiteralPath $path) -or (Get-Content -LiteralPath $path -Raw) -ne $expected) {
+        throw "Unexpected file contents: $path"
+    }
+}
+
+$sqlite = 'addons/sourcemod/data/sqlite'
+$fresh = Join-Path $scratch 'fresh'
+Expand-CSGOModOverlay -ArchivePath $zip -GameDir $fresh
+Assert-Text (Join-Path $fresh "$sqlite/gloves.sq3") 'release'
+Assert-Text (Join-Path $fresh "$sqlite/lan_identity.sq3") 'release'
+
+$existing = Join-Path $scratch 'existing'
+$db = Join-Path $existing $sqlite
+$cfg = Join-Path $existing 'addons/sourcemod/configs/databases.cfg'
+New-Item -ItemType Directory -Path $db,(Split-Path -Parent $cfg) -Force | Out-Null
+foreach ($name in @('gloves.sq3', 'gloves.sq3-wal', 'gloves.sq3-shm', 'agents.sq3', 'clientprefs-sqlite.sq3')) {
+    [IO.File]::WriteAllText((Join-Path $db $name), "existing:$name")
+}
+[IO.File]::WriteAllText($cfg, 'keep current database connection')
+Expand-CSGOModOverlay -ArchivePath $zip -GameDir $existing
+foreach ($name in @('gloves.sq3', 'gloves.sq3-wal', 'gloves.sq3-shm', 'agents.sq3', 'clientprefs-sqlite.sq3')) {
+    Assert-Text (Join-Path $db $name) "existing:$name"
+}
+if (Test-Path (Join-Path $db 'lan_identity.sq3')) { throw 'Do not import missing rows or databases into a live profile directory.' }
+Assert-Text $cfg 'keep current database connection'
+Assert-Text (Join-Path $existing 'addons/sourcemod/plugins/mod.smx') 'release'
+
+$blank = Join-Path $scratch 'blank'
+Expand-CSGOModOverlay -ArchivePath $zip -GameDir $blank -SkipSqliteSnapshot
+if (Test-Path (Join-Path $blank $sqlite)) { throw 'Skipped snapshot still created a database directory.' }
+Assert-Text (Join-Path $blank 'addons/sourcemod/plugins/mod.smx') 'release'
+
+Write-Host "Overlay SQLite regression passed (scratch: $scratch)."

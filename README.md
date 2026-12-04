@@ -23,7 +23,7 @@ start_server.bat
 
 ## 已经安装了全新的 App 740 服务器
 
-如果已经通过 SteamCMD 下载好了 CS:GO Legacy Dedicated Server，只需把 MOD、配置和 SQLite 数据应用到现有服务器：
+如果已经通过 SteamCMD 下载好了 CS:GO Legacy Dedicated Server，只需把 MOD 和配置应用到现有服务器：
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -50,7 +50,7 @@ connect 192.168.x.x:27016
 .\update_server.ps1
 ```
 
-更新脚本会验证 App 740，然后重新应用当前 Release 的 MOD 覆盖包。
+停服后，更新脚本会验证 App 740、重新套用 MOD 并编译仓库内的定制插件。更新不会导入 SQLite 快照，也不会覆盖已有的 SourceMod 数据库配置。
 
 ## 配置
 
@@ -73,7 +73,7 @@ connect 192.168.x.x:27016
 
 ## 数据范围
 
-Release 覆盖包包含当前 SQLite 玩家数据，可在其他机器继续使用已有 RankMe、皮肤、贴纸、手套和客户端偏好数据。
+Release 覆盖包附带制作发行包时的 SQLite 快照，仅在新装且 SQLite 目录为空时默认导入。使用 `-SkipSqliteSnapshot` 可从空库开始。迁移正式服的最新手套、探员、喷漆等设置时，请使用该服务器停服后的 SQLite 备份。
 
 部署时只校验下载的固定发行压缩包。日志、缓存、崩溃转储以及服务器启动后持续变化的玩家数据等运行期文件，不做逐文件校验。
 

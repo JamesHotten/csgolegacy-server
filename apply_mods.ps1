@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ServerDir,
-    [string]$ReleaseTag = "v1.0.0"
+    [string]$ReleaseTag = "v1.0.0",
+    [string]$OverlayPath,
+    [switch]$SkipSqliteSnapshot
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,23 +23,25 @@ if (-not (Test-Path -LiteralPath $csgoDir)) {
     throw "The CS:GO game directory was not found: '$csgoDir'"
 }
 
-$runningServer = Get-CimInstance Win32_Process -Filter "Name = 'srcds.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.ExecutablePath -and ([System.IO.Path]::GetFullPath($_.ExecutablePath) -eq $serverExe) }
-if ($runningServer) {
-    throw "Stop the target srcds.exe before applying the MOD overlay."
-}
+. (Join-Path $PSScriptRoot 'mods\expand_mod_overlay.ps1')
+Assert-CSGOServerStopped -ServerDir $ServerDir
 
-New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
-Write-Host "Downloading MOD overlay $ReleaseTag..."
-Invoke-WebRequest -Uri $modUrl -OutFile $modZip
+if ($OverlayPath) {
+    $modZip = (Resolve-Path -LiteralPath $OverlayPath).ProviderPath
+} else {
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    Write-Host "Downloading MOD overlay $ReleaseTag..."
+    Invoke-WebRequest -Uri $modUrl -OutFile $modZip
+}
 
 $actualModSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $modZip).Hash
 if ($actualModSha256 -ne $expectedModSha256) {
     throw "MOD overlay checksum mismatch. Expected $expectedModSha256, got $actualModSha256"
 }
 
-Write-Host "Applying MODs and SQLite snapshot to $csgoDir..."
-Expand-Archive -LiteralPath $modZip -DestinationPath $csgoDir -Force
+Assert-CSGOServerStopped -ServerDir $ServerDir
+Write-Host "Applying MODs to $csgoDir..."
+Expand-CSGOModOverlay -ArchivePath $modZip -GameDir $csgoDir -SkipSqliteSnapshot:$SkipSqliteSnapshot
 & (Join-Path $PSScriptRoot "install_custom_plugins.ps1") -ServerDir $ServerDir
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "config\server.cfg") -Destination (Join-Path $csgoDir "cfg\server.cfg") -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "config\mr12.cfg") -Destination (Join-Path $csgoDir "cfg\mr12.cfg") -Force

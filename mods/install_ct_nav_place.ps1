@@ -36,6 +36,7 @@ New-Item -ItemType Directory -Path $build -Force | Out-Null
 $candidateSource = Join-Path $build 'navmesh.sp'
 $candidatePlugin = Join-Path $build 'navmesh.smx'
 try {
+    Copy-Item -LiteralPath "$PSScriptRoot\include\navmesh.inc" -Destination (Join-Path $sm 'scripting\include\navmesh.inc') -Force
     Copy-Item -LiteralPath "$PSScriptRoot\include\bot_ct_nav_place.inc" -Destination (Join-Path $sm 'scripting\include\bot_ct_nav_place.inc') -Force
     [System.IO.File]::WriteAllText($candidateSource, $text, [System.Text.UTF8Encoding]::new($false))
     & $compiler "-o$candidatePlugin" $candidateSource

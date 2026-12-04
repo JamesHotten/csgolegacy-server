@@ -50,9 +50,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 1. 下载 SteamCMD。
 2. 匿名登录并执行 `app_update 740 validate`。
 3. 下载 `v1.0.0` Release 的 MOD 覆盖包。
-4. 解压到 `server\csgo`。
+4. 校验发行包 SHA-256 后安装 MOD，使用仓库最新源码编译定制插件（自动补齐 CT NAV 编译所需的 `navmesh.inc`）。
 5. 应用仓库中的 `config/server.cfg`、`config/mr15.cfg`、`config/mr12.cfg` 和最终竞技模式覆盖配置。
-6. 写入运行所需的 AppID 文件。
+6. 写入 AppID `740` 并在服务端目录生成 `start_server.bat`。
 
 ### 对已经安装好的 App 740 服务器应用 MOD
 
@@ -70,9 +70,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\apply_mods.ps1 -ServerDir "D:\GameServers\CSGOLegacy"
 ```
 
-脚本会验证目标目录和发行包校验值，将完整 MOD、当前配置及 SQLite 快照写入 `csgo`，并生成 AppID `740` 所需文件和适用于该目标目录的 `start_server.bat`。它不会重新下载或校验 Valve 基础游戏文件。
+脚本会验证目标目录和发行包校验值，安装 MOD 与仓库配置，并生成 AppID `740` 所需文件和适用于该目标目录的 `start_server.bat`。它不会重新下载或校验 Valve 基础游戏文件。
 
-这里的校验仅针对下载的固定发行压缩包，不会对日志、缓存、崩溃转储或服务器启动后持续变化的 SQLite/玩家数据做逐文件校验。如果目标服务器已经运行过同类插件，请先备份原有 `addons\sourcemod\data\sqlite`，因为首次套用发行包会写入随包提供的 SQLite 快照。
+该校验只针对固定发行压缩包，不校验日志、缓存和运行时数据。三个部署脚本都支持 `-OverlayPath <本地ZIP路径>`，可复用下载好的官方仓库发行包，仍会验证 SHA-256。
 
 ## 5. 启动
 
@@ -115,7 +115,7 @@ New-NetFirewallRule -DisplayName "CSGO Legacy Server UDP 27016" -Direction Inbou
 .\update_server.ps1
 ```
 
-更新脚本会重新验证 App 740，并再次覆盖当前 Release 的 MOD 文件。配置文件最终以仓库的 `config/server.cfg` 为准。
+更新前先停服。更新脚本会重新验证 App 740，然后使用与新装相同的部署流程更新 MOD、启动脚本和比赛配置，但**不导入发行包的 SQLite 快照**，即使目标 SQLite 目录为空。服务端比赛配置以仓库的 `config/` 为准；已有的 SourceMod `databases.cfg` 会保留。
 
 ## 9. 数据与备份
 
@@ -125,7 +125,11 @@ New-NetFirewallRule -DisplayName "CSGO Legacy Server UDP 27016" -Direction Inbou
 server\csgo\addons\sourcemod\data\sqlite
 ```
 
-升级、迁移前应备份该目录。`v1.0.0` Release 已包含制作发行包时的 SQLite 快照，因此新机器会继承现有 RankMe、皮肤、贴纸、手套和客户端偏好数据。发行包不携带日志、管理员名单或私密密码。
+升级、迁移前，先停服并完整备份该目录和 SourceMod 的 `addonssourcemodconfigsdatabases.cfg`。
+
+- 新装或手动应用 MOD 时，只有 SQLite 目录不存在或为空，才默认导入随 `v1.0.0` 发行的历史快照。它不是当前正式服数据库。使用 `-SkipSqliteSnapshot` 可从空库开服。
+- 如果目录中已有任何文件（包括 SQLite `-wal`、`-shm`），部署会跳过整个发行包 SQLite 目录，不覆盖或补写任何数据库。已有 `databases.cfg` 也会保留。
+- 把正式服的手套、探员、喷漆等玩家设置迁往新机器时，应从停服后的正式服备份迁移，不能用发行包快照替代最新数据。
 
 ## 10. 常见问题
 
