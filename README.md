@@ -50,7 +50,7 @@ connect 192.168.x.x:27016
 .\update_server.ps1
 ```
 
-停服后，更新脚本会验证 App 740、重新套用 MOD 并编译仓库内的定制插件。更新不会导入 SQLite 快照，也不会覆盖已有的 SourceMod 数据库配置。
+停服后，更新脚本会验证 App 740、重新套用 MOD 并编译仓库内的定制插件。更新不会导入 SQLite 快照，并会保留已有的 SourceMod 数据库配置、`server_local.cfg` 和比赛模式配置。
 
 ## 配置
 
@@ -69,7 +69,7 @@ connect 192.168.x.x:27016
 - 队标使用 CS:GO Legacy 原始 SVG 与标准 ID；每张地图仅向客户端下载当前两个队标。启动脚本自动开启局域网 HTTP 资源下载（TCP `27080`），修复缺失 SVG 时卡在 0% 的问题；设置见 [docs/LAN_RESOURCES.md](docs/LAN_RESOURCES.md)
 - BOT 启用可回滚战术调度：CT 标准防守、守包、回防、前压和堵点；T 默认进攻、Rush、分推、护包、掉包回收和下包后站位；双方按逐人装备分类协调起枪、发枪和捡枪；输入层仅抑制已入位原地跳，移动寻路、NAV 必需跳跃及道具回放不受限制
 
-部署前务必修改 `config/server.cfg` 中的 `rcon_password`。
+首次启动前，在服务端的 `csgo/cfg/server_local.cfg` 设置服名、密码或开服模式。此文件在默认配置之后加载，更新时保留。不要提交真实密码。
 
 ## 数据范围
 

@@ -1,0 +1,6 @@
+// Optional local overrides. Edit the installed csgo/cfg/server_local.cfg.
+// Defaults remain unchanged until a command below is uncommented.
+// hostname "My CS:GO Legacy Server"
+// rcon_password "set-a-strong-password-here"
+// sv_password ""
+// exec mr12

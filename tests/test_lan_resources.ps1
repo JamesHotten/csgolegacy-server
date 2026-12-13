@@ -28,7 +28,7 @@ try {
             } finally { $headers.Dispose(); $head.Dispose() }
         } finally { $response.Dispose() }
     }
-    foreach ($path in @('cfg/server.cfg','addons/sourcemod/data/sqlite/bot_tactical_experience.sq3','materials/%2e%2e/cfg/server.cfg','materials/panorama/images/tournaments/teams/nonexistent.svg')) {
+    foreach ($path in @('cfg/server.cfg','cfg/server_local.cfg','addons/sourcemod/data/sqlite/bot_tactical_experience.sq3','materials/%2e%2e/cfg/server.cfg','materials/panorama/images/tournaments/teams/nonexistent.svg')) {
         $response = $http.GetAsync("$BaseUrl/$path").GetAwaiter().GetResult()
         try { if ([int]$response.StatusCode -ne 404) { throw "Private/missing path was exposed: $path" } }
         finally { $response.Dispose() }

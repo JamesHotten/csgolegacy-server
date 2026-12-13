@@ -10,7 +10,8 @@ try {
     foreach ($name in @('addons/sourcemod/data/sqlite/gloves.sq3', 'addons/sourcemod/data/sqlite/agents.sq3',
         'Addons/SourceMod/Data/SQLite/lan_identity.sq3', 'addons/sourcemod/data/sqlite/clientprefs-sqlite.sq3',
         'addons/sourcemod/data/sqlite/gloves.sq3-wal', 'addons/sourcemod/plugins/mod.smx',
-        'addons/sourcemod/configs/databases.cfg')) {
+        'addons/sourcemod/configs/databases.cfg', 'cfg/server.cfg', 'Cfg/Server_Local.cfg',
+        'cfg/mr12.cfg', 'cfg/mr15.cfg', 'cfg/gamemode_competitive_server.cfg')) {
         $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
         try { $writer.Write('release') } finally { $writer.Dispose() }
     }
@@ -27,6 +28,17 @@ $fresh = Join-Path $scratch 'fresh'
 Expand-CSGOModOverlay -ArchivePath $zip -GameDir $fresh
 Assert-Text (Join-Path $fresh "$sqlite/gloves.sq3") 'release'
 Assert-Text (Join-Path $fresh "$sqlite/lan_identity.sq3") 'release'
+Install-CSGOServerConfigs -GameDir $fresh -ProjectDir $root
+$freshConfig = Get-Content -LiteralPath (Join-Path $fresh 'cfg/server.cfg') -Raw
+if ($freshConfig -notmatch '(?ms)^exec mr15\s.*\nexec server_local\s*\z') { throw 'The local hook must run after the default MR15 setup.' }
+foreach ($name in 'server.cfg','mr12.cfg','mr15.cfg','gamemode_competitive_server.cfg','server_local.cfg') {
+    $sourceName = if ($name -eq 'server_local.cfg') { "$name.example" } else { $name }
+    $expected = (Get-FileHash -LiteralPath (Join-Path $root "config/$sourceName")).Hash
+    if ((Get-FileHash -LiteralPath (Join-Path $fresh "cfg/$name")).Hash -ne $expected) { throw "Incorrect default: $name" }
+}
+if (Select-String -LiteralPath (Join-Path $fresh 'cfg/server_local.cfg') -Pattern '^\s*(?!\s|//)\S') {
+    throw 'A fresh local config must not override any defaults.'
+}
 
 $existing = Join-Path $scratch 'existing'
 $db = Join-Path $existing $sqlite
@@ -36,7 +48,26 @@ foreach ($name in @('gloves.sq3', 'gloves.sq3-wal', 'gloves.sq3-shm', 'agents.sq
     [IO.File]::WriteAllText((Join-Path $db $name), "existing:$name")
 }
 [IO.File]::WriteAllText($cfg, 'keep current database connection')
+$siteDir = Join-Path $existing 'cfg'
+[IO.Directory]::CreateDirectory($siteDir) | Out-Null
+$siteCfg = Join-Path $siteDir 'server.cfg'
+$siteLocal = Join-Path $siteDir 'server_local.cfg'
+$mr12 = Join-Path $siteDir 'mr12.cfg'
+$oldCfg = "hostname `"site-custom`"`r`n// exec server_local"
+[IO.File]::WriteAllText($siteCfg, $oldCfg, [Text.UTF8Encoding]::new($true))
+[IO.File]::WriteAllText($siteLocal, "hostname `"local-custom`"`nexec mr12")
+[IO.File]::WriteAllText($mr12, 'site-specific MR12 configuration')
+$siteHashes = @(Get-FileHash -LiteralPath $siteLocal,$mr12 | Select-Object -ExpandProperty Hash)
 Expand-CSGOModOverlay -ArchivePath $zip -GameDir $existing
+Install-CSGOServerConfigs -GameDir $existing -ProjectDir $root
+Assert-Text $siteCfg ($oldCfg + "`r`nexec server_local`r`n")
+$updatedCfgHash = (Get-FileHash -LiteralPath $siteCfg).Hash
+Expand-CSGOModOverlay -ArchivePath $zip -GameDir $existing
+Install-CSGOServerConfigs -GameDir $existing -ProjectDir $root
+if ((Get-FileHash -LiteralPath $siteCfg).Hash -ne $updatedCfgHash -or
+    ($siteHashes -join ',') -ne ((Get-FileHash -LiteralPath $siteLocal,$mr12 | Select-Object -ExpandProperty Hash) -join ',')) {
+    throw 'Reapplying the overlay changed site configuration.'
+}
 foreach ($name in @('gloves.sq3', 'gloves.sq3-wal', 'gloves.sq3-shm', 'agents.sq3', 'clientprefs-sqlite.sq3')) {
     Assert-Text (Join-Path $db $name) "existing:$name"
 }
@@ -49,4 +80,4 @@ Expand-CSGOModOverlay -ArchivePath $zip -GameDir $blank -SkipSqliteSnapshot
 if (Test-Path (Join-Path $blank $sqlite)) { throw 'Skipped snapshot still created a database directory.' }
 Assert-Text (Join-Path $blank 'addons/sourcemod/plugins/mod.smx') 'release'
 
-Write-Host "Overlay SQLite regression passed (scratch: $scratch)."
+Write-Host "Overlay SQLite and server config regression passed (scratch: $scratch)."

@@ -1,3 +1,35 @@
+function Install-CSGOServerConfigs {
+    param(
+        [Parameter(Mandatory)][string]$GameDir,
+        [Parameter(Mandatory)][string]$ProjectDir
+    )
+    $cfgDir = Join-Path $GameDir 'cfg'
+    [IO.Directory]::CreateDirectory($cfgDir) | Out-Null
+    foreach ($source in @('config\server_local.cfg.example', 'config\mr12.cfg', 'config\mr15.cfg',
+        'config\gamemode_competitive_server.cfg', 'config\server.cfg')) {
+        $name = [IO.Path]::GetFileName($source) -replace '\.example$'
+        $target = Join-Path $cfgDir $name
+        if (!(Test-Path -LiteralPath $target -PathType Leaf)) {
+            [IO.File]::Copy((Join-Path $ProjectDir $source), $target, $false)
+        }
+    }
+
+    # On the first upgrade preserve the existing server.cfg, including any
+    # site-specific settings, and only register the local override if missing.
+    $serverCfg = Join-Path $cfgDir 'server.cfg'
+    $reader = [IO.StreamReader]::new($serverCfg, $true)
+    try {
+        $config = $reader.ReadToEnd()
+        $encoding = $reader.CurrentEncoding
+    } finally { $reader.Dispose() }
+    if ($config -notmatch '(?im)^\s*exec[ \t]+"?server_local(?:\.cfg)?"?[ \t]*(?://[^\r\n]*)?\r?$') {
+        $newline = if ($config.Contains("`r`n")) { "`r`n" } elseif ($config.Contains("`n")) { "`n" } else { [Environment]::NewLine }
+        $bytes = $encoding.GetBytes($newline + 'exec server_local' + $newline)
+        $stream = [IO.File]::Open($serverCfg, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+    }
+}
+
 function Assert-CSGOServerStopped {
     param([Parameter(Mandatory)][string]$ServerDir)
     $serverExe = Join-Path ([IO.Path]::GetFullPath($ServerDir)) 'srcds.exe'
@@ -18,6 +50,8 @@ function Expand-CSGOModOverlay {
     $prefix = $game.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     $sqliteRelative = 'addons/sourcemod/data/sqlite'
     $databaseConfigRelative = 'addons/sourcemod/configs/databases.cfg'
+    # Owned by the configuration installer, never by the release snapshot.
+    $projectConfigs = @('cfg/server.cfg', 'cfg/server_local.cfg', 'cfg/mr12.cfg', 'cfg/mr15.cfg', 'cfg/gamemode_competitive_server.cfg')
     $sqlite = Join-Path $game $sqliteRelative
     $exists = (Test-Path -LiteralPath $sqlite) -and ($null -ne (Get-ChildItem -LiteralPath $sqlite -Force | Select-Object -First 1))
     $preserveSqlite = $SkipSqliteSnapshot.IsPresent -or $exists
@@ -42,6 +76,7 @@ function Expand-CSGOModOverlay {
             }
             $dest = [IO.Path]::GetFullPath((Join-Path $game $name))
             if (!$dest.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw "MOD archive path escaped the game directory: $name" }
+            if ($name -in $projectConfigs) { continue }
             $isSqlite = $name.StartsWith($sqliteRelative + '/', [StringComparison]::OrdinalIgnoreCase)
             if (($preserveSqlite -and ($isSqlite -or $name -eq $sqliteRelative)) -or ($keepDatabaseConfig -and $name -eq $databaseConfigRelative)) { continue }
             $parent = [IO.Path]::GetDirectoryName($dest)

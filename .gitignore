@@ -2,6 +2,7 @@
 /steamcmd/
 /.cache/
 /packages/
+server_local.cfg
 *.log
 *.pid
 *.etl

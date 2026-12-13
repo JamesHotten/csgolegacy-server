@@ -29,6 +29,7 @@ $mr15Config = Get-Content -LiteralPath (Join-Path $repoRoot "config\mr15.cfg") -
 $serverConfig = Get-Content -LiteralPath (Join-Path $repoRoot "config\server.cfg") -Raw
 $competitiveOverride = Get-Content -LiteralPath (Join-Path $repoRoot "config\gamemode_competitive_server.cfg") -Raw
 $deploymentScript = Get-Content -LiteralPath (Join-Path $repoRoot "apply_mods.ps1") -Raw
+$configInstaller = Get-Content -LiteralPath (Join-Path $repoRoot 'mods/expand_mod_overlay.ps1') -Raw
 
 Assert-Contains $mainSource 'CreateConVar("sm_lan_economy_ruleset", "0"' `
     "The default ruleset must remain the original CS:GO-compatible behavior."
@@ -82,14 +83,16 @@ Assert-Contains $mr12Config 'sm_lan_economy_apply 1' `
 if ($mr12Config -match '(?m)^mp_') {
     throw "mr12.cfg must not mutate match CVars outside the plugin transaction."
 }
-Assert-Contains $deploymentScript 'config\mr12.cfg' `
+Assert-Contains $configInstaller 'config\mr12.cfg' `
     "Fresh deployments must install mr12.cfg."
 Assert-Contains $mr15Config 'sm_lan_economy_apply 0' `
     "Executing mr15.cfg must atomically restore the CS:GO economy policy."
 if ($mr15Config -match '(?m)^mp_') {
     throw "mr15.cfg must not mutate match CVars outside the plugin transaction."
 }
-Assert-Contains $deploymentScript 'config\mr15.cfg' `
+Assert-Contains $deploymentScript 'Install-CSGOServerConfigs' `
+    "Deployment must invoke the configuration installer."
+Assert-Contains $configInstaller 'config\mr15.cfg' `
     "Fresh deployments must install mr15.cfg."
 Assert-Contains $serverConfig 'mp_drop_knife_enable 1' `
     "The default server configuration must allow players to drop knives."
@@ -98,7 +101,7 @@ Assert-Contains $competitiveOverride 'sm_lan_economy_apply' `
 if ($competitiveOverride.Contains('exec mr15')) {
 	throw "The per-map competitive override must not silently reset MR12 to MR15."
 }
-Assert-Contains $deploymentScript 'config\gamemode_competitive_server.cfg' `
+Assert-Contains $configInstaller 'config\gamemode_competitive_server.cfg' `
     "Fresh deployments must install the final competitive-mode override."
 
 $scriptingDir = Join-Path $ServerDir "csgo\addons\sourcemod\scripting"

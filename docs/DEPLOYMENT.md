@@ -19,7 +19,7 @@ Set-Location csgolegacy-server
 
 ## 3. 修改基础配置
 
-编辑 `config/server.cfg`，至少修改：
+安装后、首次启动前，编辑服务端的 `csgo/cfg/server_local.cfg`。安装会创建一份全是注释的模板，不改变默认配置。例如：
 
 ```cfg
 hostname "你的服务器名称"
@@ -28,7 +28,7 @@ sv_password ""
 exec mr15
 ```
 
-不要把真实 RCON 密码提交回公共仓库。
+`server.cfg` 最后执行 `server_local.cfg`，所以本地设置优先。默认仍是 MR15；要将开服模式改为 MR12，把本地配置中的 `exec mr15` 改成 `exec mr12`。只在服务端保存真实 RCON 密码，不要写进 Git 或模板。
 
 默认配置启用 `mp_drop_knife_enable 1`，玩家可像丢弃枪械一样丢弃当前刀具；MR15 与 MR12 都保留此设置。
 
@@ -115,7 +115,7 @@ New-NetFirewallRule -DisplayName "CSGO Legacy Server UDP 27016" -Direction Inbou
 .\update_server.ps1
 ```
 
-更新前先停服。更新脚本会重新验证 App 740，然后使用与新装相同的部署流程更新 MOD、启动脚本和比赛配置，但**不导入发行包的 SQLite 快照**，即使目标 SQLite 目录为空。服务端比赛配置以仓库的 `config/` 为准；已有的 SourceMod `databases.cfg` 会保留。
+更新前先停服。更新脚本会重新验证 App 740，并更新 MOD 和启动脚本，但**不导入发行包的 SQLite 快照**，即使目标 SQLite 目录为空。已有的 SourceMod `databases.cfg` 和服务端的 `server_local.cfg`、`mr12.cfg`、`mr15.cfg`、`gamemode_competitive_server.cfg` 都会保留。已有的 `server.cfg` 也保留原有内容；首次使用新版部署脚本且缺少本地配置入口时，仅在文件末尾加上 `exec server_local`。配置不存在时才安装仓库默认版；若要采用后续仓库的配置变更，先比较差异、再手动合并。
 
 ## 9. 数据与备份
 
@@ -125,7 +125,7 @@ New-NetFirewallRule -DisplayName "CSGO Legacy Server UDP 27016" -Direction Inbou
 server\csgo\addons\sourcemod\data\sqlite
 ```
 
-升级、迁移前，先停服并完整备份该目录和 SourceMod 的 `addonssourcemodconfigsdatabases.cfg`。
+升级、迁移前，先停服并完整备份该目录、SourceMod 的 `addons/sourcemod/configs/databases.cfg`，以及服务端的 `csgo/cfg/server_local.cfg` 和其它自定义配置。
 
 - 新装或手动应用 MOD 时，只有 SQLite 目录不存在或为空，才默认导入随 `v1.0.0` 发行的历史快照。它不是当前正式服数据库。使用 `-SkipSqliteSnapshot` 可从空库开服。
 - 如果目录中已有任何文件（包括 SQLite `-wal`、`-shm`），部署会跳过整个发行包 SQLite 目录，不覆盖或补写任何数据库。已有 `databases.cfg` 也会保留。
