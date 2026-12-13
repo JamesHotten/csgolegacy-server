@@ -11,9 +11,13 @@ try {
         'Addons/SourceMod/Data/SQLite/lan_identity.sq3', 'addons/sourcemod/data/sqlite/clientprefs-sqlite.sq3',
         'addons/sourcemod/data/sqlite/gloves.sq3-wal', 'addons/sourcemod/plugins/mod.smx',
         'addons/sourcemod/configs/databases.cfg', 'cfg/server.cfg', 'Cfg/Server_Local.cfg',
-        'cfg/mr12.cfg', 'cfg/mr15.cfg', 'cfg/gamemode_competitive_server.cfg')) {
+        'cfg/mr12.cfg', 'cfg/mr15.cfg', 'cfg/gamemode_competitive_server.cfg',
+        'cfg/sourcemod/CT_Weapon_Replacement.cfg')) {
         $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
-        try { $writer.Write('release') } finally { $writer.Dispose() }
+        try {
+            if ($name -like '*CT_Weapon_Replacement.cfg') { $writer.Write('sm_ct_weapon_replacement_m4a4 "1"') }
+            else { $writer.Write('release') }
+        } finally { $writer.Dispose() }
     }
 } finally { $archive.Dispose() }
 
@@ -29,6 +33,8 @@ Expand-CSGOModOverlay -ArchivePath $zip -GameDir $fresh
 Assert-Text (Join-Path $fresh "$sqlite/gloves.sq3") 'release'
 Assert-Text (Join-Path $fresh "$sqlite/lan_identity.sq3") 'release'
 Install-CSGOServerConfigs -GameDir $fresh -ProjectDir $root
+$replacementCfg = 'cfg/sourcemod/CT_Weapon_Replacement.cfg'
+Assert-Text (Join-Path $fresh $replacementCfg) 'sm_ct_weapon_replacement_m4a4 "0"'
 $freshConfig = Get-Content -LiteralPath (Join-Path $fresh 'cfg/server.cfg') -Raw
 if ($freshConfig -notmatch '(?ms)^exec mr15\s.*\nexec server_local\s*\z') { throw 'The local hook must run after the default MR15 setup.' }
 foreach ($name in 'server.cfg','mr12.cfg','mr15.cfg','gamemode_competitive_server.cfg','server_local.cfg') {
@@ -57,13 +63,25 @@ $oldCfg = "hostname `"site-custom`"`r`n// exec server_local"
 [IO.File]::WriteAllText($siteCfg, $oldCfg, [Text.UTF8Encoding]::new($true))
 [IO.File]::WriteAllText($siteLocal, "hostname `"local-custom`"`nexec mr12")
 [IO.File]::WriteAllText($mr12, 'site-specific MR12 configuration')
+$replacementPath = Join-Path $existing $replacementCfg
+[IO.Directory]::CreateDirectory((Split-Path -Parent $replacementPath)) | Out-Null
+$customReplacement = @(
+    '// Existing site policy'
+    'sm_ct_weapon_replacement_p2000 "0"'
+    'sm_ct_weapon_replacement_notifications "1"'
+    'sm_ct_weapon_replacement_m4a4 1 // Local comment'
+) -join [Environment]::NewLine
+[IO.File]::WriteAllText($replacementPath, $customReplacement)
+$safeReplacement = $customReplacement.Replace('m4a4 1', 'm4a4 0')
 $siteHashes = @(Get-FileHash -LiteralPath $siteLocal,$mr12 | Select-Object -ExpandProperty Hash)
 Expand-CSGOModOverlay -ArchivePath $zip -GameDir $existing
 Install-CSGOServerConfigs -GameDir $existing -ProjectDir $root
 Assert-Text $siteCfg ($oldCfg + "`r`nexec server_local`r`n")
 $updatedCfgHash = (Get-FileHash -LiteralPath $siteCfg).Hash
+Assert-Text $replacementPath $safeReplacement
 Expand-CSGOModOverlay -ArchivePath $zip -GameDir $existing
 Install-CSGOServerConfigs -GameDir $existing -ProjectDir $root
+Assert-Text $replacementPath $safeReplacement
 if ((Get-FileHash -LiteralPath $siteCfg).Hash -ne $updatedCfgHash -or
     ($siteHashes -join ',') -ne ((Get-FileHash -LiteralPath $siteLocal,$mr12 | Select-Object -ExpandProperty Hash) -join ',')) {
     throw 'Reapplying the overlay changed site configuration.'
@@ -79,5 +97,16 @@ $blank = Join-Path $scratch 'blank'
 Expand-CSGOModOverlay -ArchivePath $zip -GameDir $blank -SkipSqliteSnapshot
 if (Test-Path (Join-Path $blank $sqlite)) { throw 'Skipped snapshot still created a database directory.' }
 Assert-Text (Join-Path $blank 'addons/sourcemod/plugins/mod.smx') 'release'
+
+$noAutoConfig = Join-Path $scratch 'no-auto-config'
+$replacementPlugin = Join-Path $noAutoConfig 'addons/sourcemod/plugins/CT_Weapon_Replacement.smx'
+[IO.Directory]::CreateDirectory((Split-Path -Parent $replacementPlugin)) | Out-Null
+[IO.File]::WriteAllText($replacementPlugin, 'fake plugin')
+Protect-CSGOM4Purchase -GameDir $noAutoConfig
+$fallbackCfg = Join-Path $noAutoConfig $replacementCfg
+Assert-Text $fallbackCfg ('sm_ct_weapon_replacement_m4a4 "0"' + [Environment]::NewLine)
+$fallbackHash = (Get-FileHash -LiteralPath $fallbackCfg).Hash
+Protect-CSGOM4Purchase -GameDir $noAutoConfig
+if ((Get-FileHash -LiteralPath $fallbackCfg).Hash -ne $fallbackHash) { throw 'M4 protection is not idempotent.' }
 
 Write-Host "Overlay SQLite and server config regression passed (scratch: $scratch)."

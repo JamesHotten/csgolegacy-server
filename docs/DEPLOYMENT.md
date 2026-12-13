@@ -117,6 +117,8 @@ New-NetFirewallRule -DisplayName "CSGO Legacy Server UDP 27016" -Direction Inbou
 
 更新前先停服。更新脚本会重新验证 App 740，并更新 MOD 和启动脚本，但**不导入发行包的 SQLite 快照**，即使目标 SQLite 目录为空。已有的 SourceMod `databases.cfg` 和服务端的 `server_local.cfg`、`mr12.cfg`、`mr15.cfg`、`gamemode_competitive_server.cfg` 都会保留。已有的 `server.cfg` 也保留原有内容；首次使用新版部署脚本且缺少本地配置入口时，仅在文件末尾加上 `exec server_local`。配置不存在时才安装仓库默认版；若要采用后续仓库的配置变更，先比较差异、再手动合并。
 
+部署保留 `csgo/cfg/sourcemod/CT_Weapon_Replacement.cfg` 中的 P2000→USP 和通知设置，但会关闭 `sm_ct_weapon_replacement_m4a4`。旧发行包默认开启这一项，会在玩家已按 M4A4 扣款后把枪变成 M4A1-S；关闭后，真人仍通过 Legacy 的 CT 配装选择两种武器，BOT 自有的配枪逻辑不变。
+
 ## 9. 数据与备份
 
 运行后产生的数据位于：

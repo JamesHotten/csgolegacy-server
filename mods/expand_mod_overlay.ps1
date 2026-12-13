@@ -1,3 +1,30 @@
+function Protect-CSGOM4Purchase {
+    param([Parameter(Mandatory)][string]$GameDir)
+    $cfg = Join-Path $GameDir 'cfg/sourcemod/CT_Weapon_Replacement.cfg'
+    $setting = 'sm_ct_weapon_replacement_m4a4 "0"'
+    if (!(Test-Path -LiteralPath $cfg -PathType Leaf)) {
+        if (!(Test-Path -LiteralPath (Join-Path $GameDir 'addons/sourcemod/plugins/CT_Weapon_Replacement.smx') -PathType Leaf)) { return }
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cfg)) | Out-Null
+        [IO.File]::WriteAllText($cfg, $setting + [Environment]::NewLine, [Text.Encoding]::ASCII)
+        return
+    }
+
+    # Only edit the ASCII ConVar value. The single-byte mapping round-trips
+    # the existing UTF-8 BOM and comments without changing their bytes.
+    $encoding = [Text.Encoding]::GetEncoding(28591)
+    $original = $encoding.GetString([IO.File]::ReadAllBytes($cfg))
+    $pattern = '(?im)^(?<prefix>(?:\xEF\xBB\xBF)?[ \t]*sm_ct_weapon_replacement_m4a4[ \t]+"?)[01](?="?[ \t]*(?://[^\r\n]*)?\r?$)'
+    if ($original -match $pattern) {
+        $updated = [regex]::Replace($original, $pattern, '${prefix}0')
+    } else {
+        $newline = if ($original.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $updated = $original + $newline + $setting + $newline
+    }
+    if ($updated -cne $original) {
+        [IO.File]::WriteAllBytes($cfg, $encoding.GetBytes($updated))
+    }
+}
+
 function Install-CSGOServerConfigs {
     param(
         [Parameter(Mandatory)][string]$GameDir,
@@ -28,6 +55,7 @@ function Install-CSGOServerConfigs {
         $stream = [IO.File]::Open($serverCfg, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None)
         try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
     }
+    Protect-CSGOM4Purchase -GameDir $GameDir
 }
 
 function Assert-CSGOServerStopped {
@@ -50,6 +78,7 @@ function Expand-CSGOModOverlay {
     $prefix = $game.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     $sqliteRelative = 'addons/sourcemod/data/sqlite'
     $databaseConfigRelative = 'addons/sourcemod/configs/databases.cfg'
+    $ctReplacementRelative = 'cfg/sourcemod/CT_Weapon_Replacement.cfg'
     # Owned by the configuration installer, never by the release snapshot.
     $projectConfigs = @('cfg/server.cfg', 'cfg/server_local.cfg', 'cfg/mr12.cfg', 'cfg/mr15.cfg', 'cfg/gamemode_competitive_server.cfg')
     $sqlite = Join-Path $game $sqliteRelative
@@ -57,6 +86,7 @@ function Expand-CSGOModOverlay {
     $preserveSqlite = $SkipSqliteSnapshot.IsPresent -or $exists
     if ($preserveSqlite) { Write-Host 'SQLite snapshot skipped; existing player databases were not selected for extraction.' }
     $keepDatabaseConfig = Test-Path -LiteralPath (Join-Path $game $databaseConfigRelative) -PathType Leaf
+    $keepCtReplacement = Test-Path -LiteralPath (Join-Path $game $ctReplacementRelative) -PathType Leaf
 
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
@@ -79,6 +109,7 @@ function Expand-CSGOModOverlay {
             if ($name -in $projectConfigs) { continue }
             $isSqlite = $name.StartsWith($sqliteRelative + '/', [StringComparison]::OrdinalIgnoreCase)
             if (($preserveSqlite -and ($isSqlite -or $name -eq $sqliteRelative)) -or ($keepDatabaseConfig -and $name -eq $databaseConfigRelative)) { continue }
+            if ($keepCtReplacement -and $name -eq $ctReplacementRelative) { continue }
             $parent = [IO.Path]::GetDirectoryName($dest)
             for ($dir = $parent; $dir -and !$checkedDirs.ContainsKey($dir); $dir = [IO.Path]::GetDirectoryName($dir)) {
                 $node = Get-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue
@@ -91,7 +122,7 @@ function Expand-CSGOModOverlay {
             if ($file -and ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
                 throw "Invalid MOD extraction destination: $dest"
             }
-            $plan.Add(@{ Entry = $entry; Path = $dest; Parent = $parent; Overwrite = !$isSqlite -and $name -ne $databaseConfigRelative })
+            $plan.Add(@{ Entry = $entry; Path = $dest; Parent = $parent; Overwrite = !$isSqlite -and $name -notin @($databaseConfigRelative, $ctReplacementRelative) })
         }
         foreach ($item in $plan) {
             [IO.Directory]::CreateDirectory($item.Parent) | Out-Null
